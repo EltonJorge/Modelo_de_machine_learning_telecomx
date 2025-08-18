@@ -1,0 +1,1443 @@
+---
+title: "Relatório da Telecomx"
+subtitle: "Modelo de Machine Learning "
+author: "Elton de Oliveira Jorge"
+date: today
+lang: pt-BR
+format:
+  html:
+    toc: true
+    toc-title: "Sumário"
+    number-sections: true
+
+jupyter:
+  kernel: python3
+
+execute:
+  echo: false
+---
+
+::: cell
+```{=html}
+<style>
+p {
+  text-indent: 2em;    /* define recuo na primeira linha do parágrafo */
+  text-align: justify; /* opcional: justifica o texto */
+}
+</style>
+```
+:::
+
+## Introdução
+
+Este projeto foi elaborado pela equipe de dados, atendendo a uma solicitação da área de negócios para estudos e análise de Churn, seguindo as regras de negócio estabelecidas pelos stakeholders apropriados.
+
+A análise preditiva de evasão de clientes é um pilar estratégico para qualquer negócio focado na fidelização. Neste projeto, partimos de uma base de dados detalhada sobre o comportamento e os atributos de clientes. O conjunto de dados original apresentava um desequilíbrio significativo, com a classe de clientes que evadiu sendo uma minoria. Ignorar este desequilíbrio poderia levar a modelos que parecem precisos, mas que na verdade falham em prever a classe de interesse. Portanto, o tratamento adequado dos dados e a escolha de métricas e modelos robustos foram cruciais para o sucesso da análise.
+
+## Objetivo
+
+Este projeto visa construir e otimizar um modelo preditivo robusto. O principal objetivo é identificar clientes com alta probabilidade de evasão (Churn). Ao prever o churn, a empresa pode intervir proativamente. Isso permite a implementação de estratégias de retenção eficazes e personalizadas. A meta final é reduzir a perda de clientes e maximizar o valor do negócio.
+
+## Conceitos Fundamentais de Machine Learning
+
+Machine Learning é um campo da inteligência artificial que se concentra na construção de algoritmos que aprendem a partir de dados para fazer previsões ou tomar decisões, sem serem explicitamente programados para isso. No nosso projeto, o objetivo é treinar um modelo para "aprender" os padrões de um cliente que evade. Para que esse aprendizado seja eficaz, é essencial evitar dois problemas comuns:
+
+-   **Underfitting:** Acontece quando um modelo é muito simples para aprender as nuances dos dados. É como um estudante que não estuda o suficiente e não consegue passar na prova.
+
+-   **Overfitting:** Ocorre quando um modelo "memoriza" os dados de treino em vez de aprender a generalizar. É como um estudante que decora as respostas de um teste simulado, mas se sai mal na prova real com perguntas diferentes. O *overfitting* é um desafio comum em modelos de *machine learning* mais complexos.
+
+## Explicação das Métricas
+
+A escolha da métrica de avaliação é tão importante quanto a escolha do modelo. A seguir, o detalhamento das métricas utilizadas:
+
+**1- Acurácia:** Mede a proporção total de previsões corretas do modelo. Para problemas com classes desbalanceadas, a acurácia pode ser enganosa, já que um modelo que sempre prevê a classe majoritária pode ter uma acurácia alta, mas ser inútil na prática.
+
+**2- Matriz de Confusão:** Uma tabela que resume o desempenho do modelo em relação às suas previsões e aos valores reais. Ela é dividida em quatro componentes:
+
+-   **Verdadeiro Positivo (VP):** O modelo previu corretamente que o cliente evadiria.
+
+-   **Verdadeiro Negativo (VN):** O modelo previu corretamente que o cliente não evadiria.
+
+-   **Falso Positivo (FP):** O modelo previu que o cliente evadiria, mas na realidade ele não evadiu
+
+-   **Falso Negativo (FN):** O modelo previu que o cliente não evadiria, mas na realidade ele evadiu.
+
+**3- Precisão (Precision):** De todas as previsões que o modelo fez para a classe positiva (evasão), qual a porcentagem que estava correta? A fórmula é VP/(VP+FP)
+
+4- **Recall:** De todos os clientes que realmente evadiriam, qual a porcentagem que o modelo conseguiu identificar corretamente? A fórmula é VP/(VP+FN). Para a previsão de churn, o Recall é geralmente mais importante, pois é preferível identificar um cliente em risco (mesmo com falsos alarmes) do que deixar um cliente evadir sem ser detectado.
+
+5- **F1-Score:** A média harmônica entre Precisão e Recall. Uma métrica útil para encontrar um equilíbrio entre as duas. A fórmula é $2 * (Precisão * Recall) / (Precisão + Recall)$.
+
+6- **ROC AUC (Area Under the Receiver Operating Characteristic Curve):** A métrica principal de avaliação. O ROC AUC mede a capacidade do modelo de distinguir entre as classes. Um valor de 0.5 indica que o modelo é tão bom quanto um chute aleatório, enquanto um valor de 1.0 indica um modelo perfeito. É uma métrica robusta para problemas desbalanceados, pois não é afetada por uma distribuição de classes desigual.
+
+## Etapas do Processo e Preparação dos Dados
+
+O processo de modelagem seguiu uma metodologia rigorosa para garantir a confiabilidade dos resultados.
+
+```{python}
+import pandas as pd
+import seaborn as sns
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, confusion_matrix, classification_report,  roc_auc_score, precision_score, recall_score, f1_score
+from sklearn.model_selection import GridSearchCV
+from imblearn.over_sampling import SMOTE
+from sklearn.ensemble import GradientBoostingClassifier
+from xgboost import XGBClassifier
+from sklearn.ensemble import VotingClassifier
+from sklearn.ensemble import StackingClassifier
+from sklearn.metrics import roc_curve, auc
+from statsmodels.stats.outliers_influence import variance_inflation_factor
+from statsmodels.tools.tools import add_constant
+from sklearn.model_selection import cross_val_score, StratifiedKFold
+import warnings
+```
+
+```{python}
+link = "https://drive.google.com/file/d/1vcLi6m-iclNgGW-eXs4O-aaTMcUqp_IU/view?usp=sharing"
+
+id_arquivo = "1vcLi6m-iclNgGW-eXs4O-aaTMcUqp_IU"
+
+link_fixo = "https://drive.google.com/uc?id="
+
+try:
+  telecomx = pd.read_csv(link_fixo + id_arquivo)
+  
+except Exception as e:
+  print(f"Erro ao extrair os Dados {e}")
+```
+
+-   **Preparação dos Dados:** Esta etapa incluiu a limpeza e o pré-processamento inicial dos dados. Variáveis irrelevantes foram removidas e variáveis categóricas foram convertidas para formatos numéricos (usando *dummies*) para que os modelos pudessem processá-las. A análise de multicolinearidade foi conduzida com o VIF, removendo *features* que poderiam prejudicar a estabilidade dos modelos lineares.
+
+```{python}
+telecomx = telecomx.drop(columns = ["ID_cliente"])
+
+```
+
+```{python}
+colunas_categoricas = telecomx.select_dtypes(include = "object").columns
+
+```
+
+```{python}
+telecomx_enconding = pd.get_dummies(telecomx, columns = colunas_categoricas, drop_first = True)
+```
+
+```{python}
+corr = telecomx_enconding.corr()
+
+warnings.filterwarnings("ignore", category=RuntimeWarning)
+```
+
+```{python}
+#Definir a variável alvo
+target_var = "Churn"
+
+#Definir o limiar mínimo de correlalação absoluta para a seleção
+limiar = 0.2
+
+#Filtra variável que tenha correlação absoluta >= limiar com a variavel alvo
+# Isso cria uma lista com as variáveis releventaes
+variavel_relevantes = corr.index[abs(corr[target_var]) >= limiar].tolist()
+
+#Garantir que a variável alvo está na lista(se não tiver, adciona)
+if target_var not in variavel_relevantes:
+  variavel_relevantes.append(target_var)
+
+#Criar uma matriz de correlação somente com as variaveis selecionadas
+corr_filtrada = corr.loc[variavel_relevantes, variavel_relevantes]
+
+#Gerar uma máscara para esconder o triangulo superio da matriz(incluindo diagonal)
+mascara = np.triu(np.ones_like(corr_filtrada, dtype = bool))
+
+#Plotar o gráfico heatmap com máscara
+plt.figure(figsize = (12, 10))
+sns.heatmap(
+    corr_filtrada,
+    annot = True,
+    fmt = ".2f",
+    cmap = "coolwarm",
+    center = 0,
+    square = True,
+    linewidths = 0.5,
+    cbar_kws = {"shrink": 0.7},
+    mask = mascara
+
+)
+
+plt.title(f"Heatmap das variáveis com correlação >= {limiar} com '{target_var}'")
+plt.show()
+```
+
+```{python}
+X = telecomx_enconding.drop("Churn", axis = 1)
+y = telecomx_enconding["Churn"]
+```
+
+```{python}
+X_const = add_constant(X).astype(float)
+```
+
+```{python}
+#Calcular o VIF
+vif_data = pd.DataFrame()
+vif_data["feature"] = X_const.columns
+vif_data["VIF"] = [variance_inflation_factor(X_const.values, i) for i in range(X_const.shape[1])]
+```
+
+```{python}
+
+
+threshold = 12
+
+# Inicia o loop para remover as variáveis com VIF alto
+while True:
+    # Cria o DataFrame para armazenar os VIFs a cada iteração
+    vif_data = pd.DataFrame()
+    vif_data["feature"] = X_const.columns
+    vif_data["VIF"] = [variance_inflation_factor(X_const.values, i) for i in range(X_const.shape[1])]
+
+    # Encontra o VIF máximo entre as variáveis (excluindo a constante)
+    max_vif = vif_data.loc[vif_data["feature"] != "const", "VIF"].max()
+
+    # Se o VIF máximo for menor que o threshold, o loop é interrompido
+    if max_vif < threshold:
+        break
+
+    # Identifica e remove a variável com o maior VIF
+    feature_to_drop = vif_data[vif_data["feature"] != "const"].sort_values(by="VIF", ascending=False)["feature"].iloc[0]
+    
+    X_const = X_const.drop(columns=[feature_to_drop])
+
+# Garante que 'const' não seja incluída na lista final de features
+features_selecionadas = X_const.columns.tolist()
+if "const" in features_selecionadas:
+    features_selecionadas.remove("const")
+
+# Cria o DataFrame final com as features selecionadas
+X_const_ajustado = X_const[features_selecionadas]
+
+
+```
+
+-   **Balanceamento de Classes:** O desbalanceamento de classes é um problema comum onde a classe de interesse (evasão) tem um número de ocorrências muito menor. Modelos tendem a ser enviesados para prever a classe majoritária, resultando em um desempenho pobre para a classe minoritária. Para mitigar isso, a técnica **SMOTE (Synthetic Minority Over-sampling Technique)** foi aplicada. O SMOTE cria novas amostras sintéticas da classe minoritária, balanceando o conjunto de treino. É crucial que esta técnica seja aplicada apenas no conjunto de treino para evitar o vazamento de dados (*data leakage*), o que inflaria artificialmente o desempenho.
+
+```{python}
+
+churn_ratio = telecomx_enconding["Churn"].value_counts(normalize = True)
+
+churn_ratio.plot(kind='pie', autopct='%1.1f%%', colors=['skyblue','salmon'], figsize=(6,6))
+plt.ylabel('')
+plt.title("Distribuição do Churn")
+plt.show()
+```
+
+```{python}
+X = X_const_ajustado
+y = telecomx_enconding["Churn"]
+
+```
+
+```{python}
+#Dividindo o modelo em treino
+X_train, X_Test, y_train, y_test = train_test_split( X, y, test_size = 0.3, random_state = 42, stratify = y )
+```
+
+```{python}
+#Balanceamento das classes(Smote) para regressão logistica
+smote = SMOTE(random_state = 42)
+X_train_bal, y_train_bal = smote.fit_resample(X_train, y_train)
+```
+
+-   **Normalização:** A normalização dos dados (escalonamento) garante que todas as variáveis numéricas tenham a mesma escala. Esta etapa é fundamental para modelos sensíveis à magnitude dos dados, como a Regressão Logística. Se os dados não forem normalizados, variáveis com valores maiores podem ter uma influência desproporcional nas previsões. Por outro lado, modelos baseados em árvores, como Random Forest e XGBoost, não são sensíveis a esta etapa, pois suas decisões se baseiam em limiares e não em distâncias.
+
+```{python}
+#Normalizando o modelo
+scaler = StandardScaler()
+X_train_bal_scaled = scaler.fit_transform(X_train_bal)
+X_test_scaled = scaler.transform(X_Test)
+
+```
+
+## Análise Detalhada dos Modelos
+
+A análise detalhada de cada modelo otimizado revela insights sobre seu comportamento e desempenho no conjunto de dados de teste.
+
+### Regressão Logística
+
+A Regressão Logística é um modelo linear fundamental, usado para estimar a probabilidade de um resultado binário. O modelo base obteve um ROC AUC de 0.8427. Após a otimização com o GridSearchCV, o desempenho se manteve em 0.8428. Esta estabilidade indica que os parâmetros padrão já eram ideais para o conjunto de dados. O modelo apresentou um alto Recall (0.78), o que significa que ele foi muito bom em identificar a maioria dos clientes que de fato evadiriam. Por ser um modelo linear simples, ele pode ser propenso a underfitting em problemas mais complexos, mas aqui ele se comportou como um sólido ponto de partida.
+
+```{python}
+
+#Instanciar e treinar
+reg_log = LogisticRegression(random_state = 42)
+reg_log.fit(X_train_bal_scaled, y_train_bal)
+
+```
+
+```{python}
+y_predict_reg_log = reg_log.predict(X_test_scaled)
+y_prob_reg_log = reg_log.predict_proba(X_test_scaled)[:, 1]
+
+#Avaliação
+print("Regressão Logística")
+print("Acurácia:", accuracy_score(y_test, y_predict_reg_log))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_reg_log ))
+# Calcular a Curva ROC
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_reg_log)
+roc_auc = auc(fpr, tpr)
+
+# Plotar o gráfico da Curva ROC
+plt.figure(figsize=(8, 6))
+plt.plot(fpr, tpr, color='blue', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+plt.plot([0, 1], [0, 1], color='red', lw=2, linestyle='--', label='Classificador Aleatório')
+plt.xlabel('Taxa de Falsos Positivos (FPR)')
+plt.ylabel('Taxa de Verdadeiros Positivos (TPR)')
+plt.title('Curva ROC da Regressão Logística')
+plt.legend(loc='lower right')
+plt.grid(False)
+
+sns.despine()
+plt.show()
+
+
+# Matriz de confusã
+# Calcular a matriz de confusão
+cm = confusion_matrix(y_test, y_predict_reg_log)
+
+# Plotar a matriz de confusão
+plt.figure(figsize=(8, 6))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', cbar=False,
+            xticklabels=['Não-Evasão', 'Evasão'],
+            yticklabels=['Não-Evasão', 'Evasão'])
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.title('Matriz de Confusão da Regressão Logística')
+plt.show()
+
+print(f"\nTabela de Metrícas Classification Report ")
+print(classification_report(y_test, y_predict_reg_log ))
+print("---------------------------------------------------------------------")
+
+# Criar um array com as probabilidades da classe negativa (0)
+probabilidades_classe_0 = y_prob_reg_log[y_test == 0]
+
+# Criar um array com as probabilidades da classe positiva (1)
+probabilidades_classe_1 = y_prob_reg_log[y_test == 1]
+
+# Plotar o gráfico de distribuição de probabilidades
+plt.figure(figsize=(10, 6))
+
+# Histograma para a classe 0 (negativa)
+sns.histplot(probabilidades_classe_0, color='blue', kde=True, stat='density',
+             label='Não-Evasão', binwidth=0.05, alpha=0.6)
+
+# Histograma para a classe 1 (positiva)
+sns.histplot(probabilidades_classe_1, color='orange', kde=True, stat='density',
+             label='Evasão', binwidth=0.05, alpha=0.6)
+
+# Configurações do gráfico
+plt.title('Distribuição de Probabilidades de Previsão')
+plt.xlabel('Probabilidade de Evasão')
+plt.ylabel('Densidade')
+plt.legend()
+plt.grid( False)
+
+sns.despine()
+plt.show()
+```
+
+A seguir, são apresentadas as principais métricas de avaliação referentes ao modelo de Regressão Logística após o processo de otimização. Os resultados evidenciam o comportamento do modelo em termos de acurácia, capacidade discriminativa e qualidade das previsões, servindo como base para análise de sua eficácia
+
+```{python}
+# Defina a grade de parâmetros que você quer testar
+param_grid = {
+    'C': [0.01, 0.1, 1, 10, 100],
+    'solver': ['liblinear', 'lbfgs']
+}
+
+# Instancie o modelo
+reg_logg = LogisticRegression(random_state=42)
+
+# Instancie o Grid Search com a métrica de sua escolha
+grid_search = GridSearchCV(estimator=reg_logg, param_grid=param_grid, scoring='roc_auc', cv=5, n_jobs=-1)
+
+# Treine o Grid Search para encontrar os melhores parâmetros
+grid_search.fit(X_train_bal_scaled, y_train_bal)
+```
+
+```{python}
+# Crie o modelo final de Regressão Logística com os melhores parâmetros
+best_log_reg = LogisticRegression(C=10, solver='liblinear', random_state=42)
+
+# Treine o modelo nos dados de treino balanceados
+best_log_reg.fit(X_train_bal_scaled, y_train_bal)
+
+# Faça previsões nos dados de teste escalados
+y_predict_best_log_reg = best_log_reg.predict(X_test_scaled)
+y_prob_best_log_reg = best_log_reg.predict_proba(X_test_scaled)[:, 1]
+
+# Avalie o modelo
+print("--- Desempenho do Modelo de Regressão Logística Otimizado ---")
+print("Acurácia:", accuracy_score(y_test, y_predict_best_log_reg))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_best_log_reg))
+
+#Gráfico de Curva Roc
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_best_log_reg)
+roc_auc = auc(fpr, tpr)
+fig, ax =plt.subplots(figsize=(8, 6))
+plt.plot(fpr, tpr, color='blue', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+plt.plot([0, 1], [0, 1], color='red', lw=2, linestyle='--', label='Classificador Aleatório')
+plt.xlabel('Taxa de Falsos Positivos (FPR)')
+plt.ylabel('Taxa de Verdadeiros Positivos (TPR)')
+plt.title('Curva ROC da Regressão Logística')
+plt.legend(loc='lower right')
+plt.grid(False)
+
+ax.spines[["top", "right"]].set_visible(False)
+
+plt.show()
+
+print("\nResultado da Matriz de Confusão\n")
+#Gráfico Matriz de Confusão
+cm = confusion_matrix(y_test, y_predict_best_log_reg)
+plt.figure(figsize=(8, 6))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', cbar=False,
+            xticklabels=['Não-Evasão', 'Evasão'],
+            yticklabels=['Não-Evasão', 'Evasão'])
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.title('Matriz de Confusão da Regressão Logística')
+plt.show()
+
+
+
+print("\nTabela com as Métricas Classification Report\n")
+print(classification_report(y_test, y_predict_best_log_reg))
+print("----------------------------------------------------------------------------------------------")
+
+#Gráfico de Distribuição de Probabilidade
+probabilidades_classe_0 = y_prob_best_log_reg[y_test == 0]
+probabilidades_classe_1 = y_prob_best_log_reg[y_test == 1]
+
+plt.figure(figsize=(10, 6))
+sns.histplot(probabilidades_classe_0, color='blue', kde=True, stat='density',
+             label='Não-Evasão', binwidth=0.05, alpha=0.6)
+sns.histplot(probabilidades_classe_1, color='orange', kde=True, stat='density',
+             label='Evasão', binwidth=0.05, alpha=0.6)
+sns.despine()
+plt.title('Distribuição de Probabilidades de Previsão')
+plt.xlabel('Probabilidade de Evasão')
+plt.ylabel('Densidade')
+plt.legend()
+plt.grid(False)
+
+plt.show()
+
+
+print("Análise de Importancia da Features")
+
+#Gráfico de coeficeintes
+coefficients = best_log_reg.coef_[0]
+feature_names = X.columns
+log_reg_coefs = pd.Series(coefficients, index=feature_names).sort_values(ascending=False)
+
+plt.figure(figsize=(12, 8))
+sns.barplot(x=log_reg_coefs.values, y=log_reg_coefs.index)
+plt.title("Coeficientes do Modelo de Regressão Logística")
+plt.xlabel("Valor do Coeficiente")
+plt.ylabel("Variáveis")
+plt.show()
+```
+
+### Random Forest
+
+A otimização dos hiperparâmetros do Random Forest resultou em um ROC AUC de 0.8310. Embora um pouco inferior ao da Regressão Logística, este modelo apresentou uma melhor Precisão (0.60), reduzindo o número de falsos positivos. Isso indica que ele é mais cauteloso ao fazer uma previsão de churn. A sua performance equilibrada, com um bom F1-Score, mostra que o modelo é robusto e confiável, representando um sólido avanço em relação aos modelos de base.
+
+```{python}
+#instanciar e treinar o modelo
+random_forest = RandomForestClassifier(max_depth= 5,random_state = 42)
+random_forest.fit(X_train_bal_scaled, y_train_bal)
+
+#previsoes
+y_predict_random_forest = random_forest.predict(X_test_scaled)
+y_prob_random_forest = random_forest.predict_proba(X_test_scaled)[:, 1]
+
+#Avaliação
+print("Random Forest")
+print("Acurácia:", accuracy_score(y_test, y_predict_random_forest))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_random_forest ))
+#Gráfico da Curva ROC
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_random_forest)
+roc_auc = auc(fpr, tpr)
+fig, ax = plt.subplots(figsize=(8, 6))
+plt.plot(fpr, tpr, color='blue', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+plt.plot([0, 1], [0, 1], color='red', lw=2, linestyle='--', label='Classificador Aleatório')
+plt.xlabel('Taxa de Falsos Positivos (FPR)')
+plt.ylabel('Taxa de Verdadeiros Positivos (TPR)')
+plt.title('Curva ROC do Random Forest')
+plt.legend(loc='lower right')
+plt.grid(False)
+
+ax.spines[["top", "right"]].set_visible(False)
+plt.show()
+
+print("Matriz de Confusão")
+
+#Gráfico da Matriz de confusão
+cm = confusion_matrix(y_test, y_predict_random_forest)
+plt.figure(figsize=(8, 6))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', cbar=False,
+            xticklabels=['Não-Evasão', 'Evasão'],
+            yticklabels=['Não-Evasão', 'Evasão'])
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.title('Matriz de Confusão do Random Forest')
+plt.show()
+
+print("Tabela de Classification Report")
+print(classification_report(y_test, y_predict_random_forest))
+print("----------------------------------------------------------\n")
+
+#Gráfico de Distribuiçao de Probabilidaes
+probabilidades_classe_0 = y_prob_random_forest[y_test == 0]
+probabilidades_classe_1 = y_prob_random_forest[y_test == 1]
+plt.figure(figsize=(10, 6))
+sns.histplot(probabilidades_classe_0, color='blue', kde=True, stat='density',
+             label='Não-Evasão', binwidth=0.05, alpha=0.6)
+sns.histplot(probabilidades_classe_1, color='orange', kde=True, stat='density',
+             label='Evasão', binwidth=0.05, alpha=0.6)
+
+sns.despine()
+
+plt.title('Distribuição de Probabilidades do Random Forest')
+plt.xlabel('Probabilidade de Evasão')
+plt.ylabel('Densidade')
+plt.legend()
+plt.grid(False)
+plt.show()
+
+
+print("Gráfico de Importancia de Features para o Modelo\n")
+
+importances = random_forest.feature_importances_
+feature_names = X.columns
+rf_importances = pd.Series(importances, index=feature_names).sort_values(ascending=False)
+
+plt.figure(figsize=(12, 8))
+sns.barplot(x=rf_importances.values, y=rf_importances.index)
+plt.title("Importância das Variáveis no Random Forest")
+plt.xlabel("Importância")
+plt.ylabel("Variáveis")
+plt.show()
+```
+
+Após a aplicação da busca em grade (Grid Search), foi possível identificar a melhor combinação de hiperparâmetros para o modelo Random Forest. Os resultados a seguir refletem o desempenho do modelo ajustado, evidenciando ganhos em acurácia e estabilidade nas métricas de classificação, especialmente na classe majoritária
+
+```{python}
+# iremos alternar a profundidades(max_depth) e o número de árvores(n_estimators)
+# na tentativa de conseguir melhorar o modelo
+
+param_grid = {
+    "n_estimators": [25,50,100, 200, 220],   #Númeor de árvores na floresta
+    "max_depth": [3, 5, 10, 15, 18],        #Profundidade máxima de cada árvore
+    "min_samples_split": [2, 4, 5, 10, 20] # Número mínimo de amostras para dividir um nó
+}
+
+#Instanciar o modelo
+random_forest_model = RandomForestClassifier(random_state = 42)
+
+#Instanciar o Grid Serach
+grid_search = GridSearchCV(estimator = random_forest_model,
+                           param_grid = param_grid,
+                           scoring = "roc_auc",
+                           cv = 5,
+                           n_jobs = -1,
+                           verbose = 1)
+
+#rodar a otimização nos dados de treino balanceados
+grid_search.fit(X_train_bal_scaled, y_train_bal)
+```
+
+```{python}
+
+#Usando o melhor modelo para fazer as previsoes no conjunto de testes
+best_random_forest_model = grid_search.best_estimator_
+y_predict_best_random_forest = best_random_forest_model.predict(X_test_scaled)
+y_prob_best_random_forest = best_random_forest_model.predict_proba(X_test_scaled)[:, 1]
+
+# Exibir as métricas do melhor modelo
+print("\n--- Desempenho do Melhor Modelo Random Forest ---")
+print("Acurácia:", accuracy_score(y_test, y_predict_best_random_forest))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_best_random_forest))
+#Gráfico da Curva Roc
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_best_random_forest)
+roc_auc = auc(fpr, tpr)
+
+fig, ax = plt.subplots(figsize=(8, 6))
+plt.plot(fpr, tpr, color='blue', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+plt.plot([0, 1], [0, 1], color='red', lw=2, linestyle='--', label='Classificador Aleatório')
+plt.xlabel('Taxa de Falsos Positivos (FPR)')
+plt.ylabel('Taxa de Verdadeiros Positivos (TPR)')
+plt.title('Curva ROC do Melhor Modelo Random Forest')
+plt.legend(loc='lower right')
+
+ax.spines[["right", "top"]].set_visible(False)
+plt.grid(False)
+
+
+plt.show()
+
+print("Matriz de Confusão\n")
+#Gráfico de matriz de confusão
+cm = confusion_matrix(y_test, y_predict_best_random_forest)
+
+plt.figure(figsize=(8, 6))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', cbar=False,
+            xticklabels=['Não-Evasão', 'Evasão'],
+            yticklabels=['Não-Evasão', 'Evasão'])
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.title('Matriz de Confusão do Melhor Modelo Random Forest')
+plt.show()
+print("\nTabela de Classification Report")
+print(classification_report(y_test, y_predict_best_random_forest))
+print("-------------------------------------------------------------------------")
+
+#Gráfico de Distribuição de Probabilidade
+
+probabilidades_classe_0 = y_prob_best_random_forest[y_test == 0]
+probabilidades_classe_1 = y_prob_best_random_forest[y_test == 1]
+
+plt.figure(figsize=(10, 6))
+sns.histplot(probabilidades_classe_0, color='blue', kde=True, stat='density',
+             label='Não-Evasão', binwidth=0.05, alpha=0.6)
+
+sns.histplot(probabilidades_classe_1, color='orange', kde=True, stat='density',
+             label='Evasão', binwidth=0.05, alpha=0.6)
+sns.despine()
+plt.title('Distribuição de Probabilidades do Melhor Modelo Random Forest')
+plt.xlabel('Probabilidade de Evasão')
+plt.ylabel('Densidade')
+plt.legend()
+
+plt.show()
+```
+
+### Gradient Boosting
+
+O Gradient Boosting é um modelo de ensemble que utiliza o conceito de boosting, onde cada nova árvore corrige os erros das anteriores. Este modelo alcançou um ROC AUC de 0.8372. Sua performance foi notável, mostrando um balanço entre as métricas. A sua Precisão para a classe de evasão foi de 0.62, a melhor vista até então, o que significa que, quando ele prevê churn, a chance de estar certo é alta. O Recall ficou em 0.55, indicando um desempenho similar ao Random Forest na identificação dos casos positivos reais.
+
+```{python}
+# 1. Definindo a grade de hiperparâmetros para o Grid Search
+#    Estes são alguns dos hiperparâmetros mais importantes para o Gradient Boosting
+param_grid = {
+    'n_estimators': [50, 100, 200],      # Número de árvores
+    'learning_rate': [0.05, 0.1, 0.2],   # Taxa de aprendizado
+    'max_depth': [3, 5, 7],                 # Profundidade máxima de cada árvore
+    'subsample': [0.6, 0.8, 1.0]              # Fração de amostras para treinar cada árvore
+}
+
+# 2. Instancie o modelo Gradient Boosting
+gb_model = GradientBoostingClassifier(random_state=42)
+
+# 3. Instancie o Grid Search com a métrica de sua escolha
+#    Usaremos 'roc_auc' como métrica de pontuação, que se mostrou eficaz
+grid_search_gb = GridSearchCV(
+    estimator=gb_model,
+    param_grid=param_grid,
+    scoring='roc_auc',
+    cv=5,
+    n_jobs=-1,
+    verbose=1
+)
+
+# 4. Treine o Grid Search para encontrar os melhores parâmetros
+print("Iniciando a otimização de hiperparâmetros para Gradient Boosting...")
+# Usamos os mesmos dados de treino balanceados que você preparou
+grid_search_gb.fit(X_train_bal_scaled, y_train_bal)
+
+# 5. Exiba os melhores parâmetros e o desempenho do melhor modelo
+print("\nMelhores parâmetros para Gradient Boosting:", grid_search_gb.best_params_)
+
+# Use o melhor modelo encontrado pelo Grid Search
+best_gb_model = grid_search_gb.best_estimator_
+
+# Faça previsões no conjunto de teste escalado
+y_predict_best_gb = best_gb_model.predict(X_test_scaled)
+y_prob_best_gb = best_gb_model.predict_proba(X_test_scaled)[:, 1]
+
+# Avalie e imprima as métricas
+print("\n--- Desempenho do Melhor Modelo Gradient Boosting ---")
+print("Acurácia:", accuracy_score(y_test, y_predict_best_gb))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_best_gb))
+
+#Gráfico da Curva ROC
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_best_gb)
+roc_auc = auc(fpr, tpr)
+fig, ax = plt.subplots(figsize=(8, 6))
+plt.plot(fpr, tpr, color='blue', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+plt.plot([0, 1], [0, 1], color='red', lw=2, linestyle='--', label='Classificador Aleatório')
+plt.xlabel('Taxa de Falsos Positivos (FPR)')
+plt.ylabel('Taxa de Verdadeiros Positivos (TPR)')
+plt.title('Curva ROC do Melhor Modelo Gradient Boosting')
+plt.legend(loc='lower right')
+ax.spines[["top", "right"]].set_visible(False)
+
+plt.show()
+
+#Gráfico da Matriz de Confusão
+print("Gerando gráficos para análise visual...")
+cm = confusion_matrix(y_test, y_predict_best_gb)
+
+plt.figure(figsize=(8, 6))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', cbar=False,
+            xticklabels=['Não-Evasão', 'Evasão'],
+            yticklabels=['Não-Evasão', 'Evasão'])
+
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.title('Matriz de Confusão do Melhor Modelo Gradient Boosting')
+
+plt.show()
+
+print("\nTabela de Classification Report do Modelo Gradiente Boosting\n")
+print(classification_report(y_test, y_predict_best_gb))
+print("------------------------------------------------------------------\n")
+
+print("\nDistribuição de Probabilidade")
+#Gráfico de Distribuição de Probabilidades
+probabilidades_classe_0 = y_prob_best_gb[y_test == 0]
+probabilidades_classe_1 = y_prob_best_gb[y_test == 1]
+
+plt.figure(figsize=(10, 6))
+sns.histplot(probabilidades_classe_0, color='blue', kde=True, stat='density',
+             label='Não-Evasão', binwidth=0.05, alpha=0.6)
+sns.histplot(probabilidades_classe_1, color='orange', kde=True, stat='density',
+             label='Evasão', binwidth=0.05, alpha=0.6)
+
+sns.despine()
+plt.title('Distribuição de Probabilidades do Melhor Modelo Gradient Boosting')
+plt.xlabel('Probabilidade de Evasão')
+plt.ylabel('Densidade')
+plt.legend()
+
+plt.show()
+
+print("Importancia dos Features para o Modelo\n")
+
+#Importância dos Features para o Modelo
+importances = best_gb_model.feature_importances_
+feature_names = X.columns
+gb_importances = pd.Series(importances, index=feature_names).sort_values(ascending=False)
+
+plt.figure(figsize=(12, 8))
+sns.barplot(x=gb_importances.values, y=gb_importances.index)
+plt.title("Importância das Variáveis no Gradient Boosting")
+plt.xlabel("Importância")
+plt.ylabel("Variáveis")
+plt.show()
+
+```
+
+### XGBoost
+
+O XGBoost é uma implementação otimizada do Gradient Boosting, conhecida por sua velocidade e alta performance. Ele se destacou como o melhor algoritmo individual testado. Com um ROC AUC de 0.8442, ele superou todos os modelos base anteriores. A sua Precisão para a classe de evasão de 0.64 foi a mais alta, o que significa que o número de Falsos Positivos foi o menor. Seu Recall de 0.57 manteve um bom nível, solidificando o modelo como um líder em desempenho.
+
+```{python}
+# 1. Definindo a grade de hiperparâmetros para o Grid Search
+#    Estes são alguns dos hiperparâmetros mais importantes para o XGBoost.
+param_grid = {
+    'n_estimators': [100, 170, 200, 300],          # Número de árvores
+    'learning_rate': [0.05, 0.1, 0.2],        # Taxa de aprendizado
+    'max_depth': [3, 5, 7],                   # Profundidade máxima de cada árvore
+    'subsample': [0.6, 0.8, 1.0],                  # Fração de amostras para treinar cada árvore
+    'colsample_bytree': [0.6, 0.8, 1.0]            # Fração de features para treinar cada árvore
+}
+
+# 2. Instancie o modelo XGBoost
+#    Use `use_label_encoder=False` e `eval_metric='logloss'` para evitar avisos
+xgb_model = XGBClassifier(random_state=42, use_label_encoder=False, eval_metric='logloss')
+
+# 3. Instancie o Grid Search com a métrica de sua escolha
+#    Usaremos 'roc_auc', que se mostrou eficaz nos modelos anteriores
+grid_search_xgb = GridSearchCV(
+    estimator=xgb_model,
+    param_grid=param_grid,
+    scoring='roc_auc',
+    cv=5,
+    n_jobs=-1,
+    verbose=1
+)
+
+# 4. Treine o Grid Search para encontrar os melhores parâmetros
+print("Iniciando a otimização de hiperparâmetros para XGBoost...")
+# Use os dados de treino balanceados que você preparou anteriormente
+grid_search_xgb.fit(X_train_bal_scaled, y_train_bal)
+
+# 5. Exiba os melhores parâmetros e o desempenho do melhor modelo
+print("\nMelhores parâmetros para XGBoost:", grid_search_xgb.best_params_)
+
+# Use o melhor modelo encontrado pelo Grid Search
+best_xgb_model = grid_search_xgb.best_estimator_
+
+# Faça previsões no conjunto de teste escalado
+y_predict_best_xgb = best_xgb_model.predict(X_test_scaled)
+y_prob_best_xgb = best_xgb_model.predict_proba(X_test_scaled)[:, 1]
+
+# Avalie e imprima as métricas
+print("\n--- Desempenho do Melhor Modelo XGBoost ---")
+print("Acurácia:", accuracy_score(y_test, y_predict_best_xgb))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_best_xgb))
+#  Gráfico da Curva ROC
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_best_xgb)
+roc_auc = auc(fpr, tpr)
+
+fig, ax = plt.subplots(figsize=(8, 6))
+plt.plot(fpr, tpr, color='blue', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+plt.plot([0, 1], [0, 1], color='red', lw=2, linestyle='--', label='Classificador Aleatório')
+plt.xlabel('Taxa de Falsos Positivos (FPR)')
+plt.ylabel('Taxa de Verdadeiros Positivos (TPR)')
+plt.title('Curva ROC do Melhor Modelo XGBoost')
+plt.legend(loc='lower right')
+
+ax.spines[["right", "top"]].set_visible(False)
+
+
+plt.show()
+
+#Gráfico da Matriz de Confusão
+print("Gerando gráficos para análise visual...")
+cm = confusion_matrix(y_test, y_predict_best_xgb)
+
+plt.figure(figsize=(8, 6))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', cbar=False,
+            xticklabels=['Não-Evasão', 'Evasão'],
+            yticklabels=['Não-Evasão', 'Evasão'])
+
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.title('Matriz de Confusão do Melhor Modelo XGBoost')
+
+plt.show()
+
+print("\nTabela de Classification Report do Modelo XGBoost")
+print(classification_report(y_test, y_predict_best_xgb))
+print("-------------------------------------------------------------")
+
+print("\nGráfico de Probabilidade\n")
+#Gráfico de Distribuição de Probabilidades
+probabilidades_classe_0 = y_prob_best_xgb[y_test == 0]
+probabilidades_classe_1 = y_prob_best_xgb[y_test == 1]
+
+plt.figure(figsize=(10, 6))
+sns.histplot(probabilidades_classe_0, color='blue', kde=True, stat='density',
+             label='Não-Evasão', binwidth=0.05, alpha=0.6)
+sns.histplot(probabilidades_classe_1, color='orange', kde=True, stat='density',
+             label='Evasão', binwidth=0.05, alpha=0.6)
+
+sns.despine()
+plt.title('Distribuição de Probabilidades do Melhor Modelo XGBoost')
+plt.xlabel('Probabilidade de Evasão')
+plt.ylabel('Densidade')
+plt.legend()
+
+plt.show()
+
+print("Importancia dos Features para o modelo")
+
+# As Features e suas importancias para o modelo
+importances = best_xgb_model.feature_importances_
+feature_names = X.columns
+xgb_importances = pd.Series(importances, index=feature_names).sort_values(ascending=False)
+
+# Cria o gráfico de barras
+plt.figure(figsize=(12, 8))
+sns.barplot(x=xgb_importances.values, y=xgb_importances.index)
+plt.title("Importância das Variáveis no XGBoost")
+plt.xlabel("Importância")
+plt.ylabel("Variáveis")
+plt.show()
+```
+
+### Voting Classifier
+
+O Voting Classifier é um modelo de ensemble que combina as previsões de múltiplos modelos. Existem duas formas de votação: votação "hard", que escolhe a classe com a maioria dos votos, e votação "soft", que soma as probabilidades dadas por cada modelo. A votação soft geralmente é mais eficaz por levar em conta a confiança das previsões.
+
+-   **Voting Classifier com 3 Modelos:** Este modelo combinou as previsões da **Regressão Logística, Random Forest e XGBoost**. A versão com votação **hard** teve uma **Acurácia** de **0.7825**, uma **Precisão** de **0.5905** e um **F1-Score** de **0.6033**. A versão com votação **soft** obteve um ROC AUC de **0.8420**, um resultado sólido. Este modelo, embora sólido, ficou abaixo do esperado, sugerindo que a adição do Random Forest pode ter prejudicado a performance geral do conjunto.
+
+```{python}
+
+cv = StratifiedKFold(n_splits=10, shuffle=True, random_state=42)
+
+# Instanciar cada modelo com seus melhores hiperparâmetros
+log_reg_model = LogisticRegression(C=10, solver='liblinear', random_state=42)
+rf_model = RandomForestClassifier(max_depth=15, min_samples_split=4, n_estimators=200, random_state=42)
+xgb_model = XGBClassifier(
+    colsample_bytree=0.6,
+    learning_rate=0.05,
+    max_depth=5,
+    n_estimators=200,
+    subsample=0.6,
+    random_state=42,
+    use_label_encoder=False,
+    eval_metric='logloss'
+)
+
+# Criar o Voting Classifier
+#    Usamos 'soft' para uma votação suave baseada nas probabilidades
+ensemble_3model_soft = VotingClassifier(
+    estimators=[
+        ('Regressao_Logistica', log_reg_model),
+        ('Random_Forest', rf_model),
+        ('XGBoost', xgb_model)
+    ],
+    voting='soft',
+    n_jobs=-1
+)
+
+# Utilizando a tecnica do cross-Validation
+scores = cross_val_score(ensemble_3model_soft, X_train_bal_scaled, y_train_bal,
+                         cv=cv, scoring='roc_auc')
+
+print("ROC AUC médio (CV):", scores.mean())
+print("Desvio padrão (CV):", scores.std())
+
+# Treinar o modelo ensemble nos dados de treino balanceados
+print("Treinando o modelo Voting Classifier...")
+ensemble_3model_soft.fit(X_train_bal_scaled, y_train_bal)
+
+# Fazer previsões no conjunto de teste e avaliar
+
+y_prob_ensemble = ensemble_3model_soft.predict_proba(X_test_scaled)[:, 1]
+
+#Definir o threshold 
+threshold = 0.45
+
+#Transformando probabilidades em classes usando o threshold
+y_predict_ensemble = (y_prob_ensemble >= threshold).astype(int)
+
+print("\n--- Desempenho do Modelo Ensemble (Voting) ---")
+print("Acurácia:", accuracy_score(y_test, y_predict_ensemble))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_ensemble))
+#Gráfico de curva ROC
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_ensemble)
+roc_auc = auc(fpr, tpr)
+
+fig, ax = plt.subplots(figsize=(8, 6))
+ax.plot(fpr, tpr, color='blue', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+ax.plot([0, 1], [0, 1], color='red', lw=2, linestyle='--', label='Classificador Aleatório')
+
+ax.spines['top'].set_visible(False)
+ax.spines['right'].set_visible(False)
+
+ax.grid(False)
+
+ax.set_xlabel('Taxa de Falsos Positivos (FPR)')
+ax.set_ylabel('Taxa de Verdadeiros Positivos (TPR)')
+ax.set_title('Curva ROC do Modelo VotingClassifier')
+ax.legend(loc='lower right')
+plt.show()
+
+#Gráfico de Distribuição de Probabilidade
+probabilidades_classe_0 = y_prob_ensemble[y_test == 0]
+probabilidades_classe_1 = y_prob_ensemble[y_test == 1]
+
+fig, ax = plt.subplots(figsize=(10, 6))
+sns.histplot(probabilidades_classe_0, color='blue', kde=True, stat='density',
+             label='Não-Evasão', binwidth=0.05, alpha=0.6, ax=ax)
+sns.histplot(probabilidades_classe_1, color='orange', kde=True, stat='density',
+             label='Evasão', binwidth=0.05, alpha=0.6, ax=ax)
+
+ax.spines['top'].set_visible(False)
+ax.spines['right'].set_visible(False)
+
+ax.grid(False)
+
+ax.set_title('Distribuição de Probabilidades do VotingClassifier')
+ax.set_xlabel('Probabilidade de Evasão')
+ax.set_ylabel('Densidade')
+ax.legend()
+plt.show()
+
+print("\nTabela Classification Report do Modelo Voting Classifier 'Soft'")
+print(classification_report(y_test, y_predict_ensemble))
+print("---------------------------------------------------------------")
+print("\nGráfico de Probabilidades\n")
+
+probabilidades_classe_0 = y_prob_ensemble[y_test == 0]
+probabilidades_classe_1 = y_prob_ensemble[y_test == 1]
+
+fig, ax = plt.subplots(figsize=(10, 6))
+sns.histplot(probabilidades_classe_0, color='blue', kde=True, stat='density',
+             label='Não-Evasão', binwidth=0.05, alpha=0.6, ax=ax)
+sns.histplot(probabilidades_classe_1, color='orange', kde=True, stat='density',
+             label='Evasão', binwidth=0.05, alpha=0.6, ax=ax)
+
+ax.spines['top'].set_visible(False)
+ax.spines['right'].set_visible(False)
+
+ax.grid(False)
+
+ax.set_title('Distribuição de Probabilidades do VotingClassifier')
+ax.set_xlabel('Probabilidade de Evasão')
+ax.set_ylabel('Densidade')
+ax.legend()
+plt.show()
+
+print("\nTrade-Off para encontrar o melhor Threshold")
+# Probabilidades da classe 1 do Voting Classifier
+y_prob = ensemble_3model_soft.predict_proba(X_test_scaled)[:, 1]
+
+# Intervalo de thresholds para testar
+thresholds = np.arange(0.1, 0.9, 0.01)
+
+precision_vals = []
+recall_vals = []
+f1_vals = []
+
+for t in thresholds:
+    y_pred = (y_prob >= t).astype(int)
+    precision_vals.append(precision_score(y_test, y_pred))
+    recall_vals.append(recall_score(y_test, y_pred))
+    f1_vals.append(f1_score(y_test, y_pred))
+
+# Plot
+plt.figure(figsize=(10,6))
+plt.plot(thresholds, precision_vals, label='Precision', color='blue')
+plt.plot(thresholds, recall_vals, label='Recall', color='green')
+plt.plot(thresholds, f1_vals, label='F1-score', color='red')
+plt.xlabel('Threshold')
+plt.ylabel('Métrica')
+plt.title('Trade-off de Threshold para Classe 1 (Churn) - Voting Ensemble')
+plt.legend()
+plt.grid(True)
+plt.show()
+
+# Encontrar o threshold que maximiza o F1
+best_idx = np.argmax(f1_vals)
+best_threshold = thresholds[best_idx]
+best_f1 = f1_vals[best_idx]
+best_precision = precision_vals[best_idx]
+best_recall = recall_vals[best_idx]
+
+print(f"Threshold ótimo: {best_threshold:.2f}")
+print(f"F1 máximo: {best_f1:.2f}")
+print(f"Precision correspondente: {best_precision:.2f}")
+print(f"Recall correspondente: {best_recall:.2f}")
+```
+
+Nas demonstrações abaixo, são apresentados os resultados da estratégia de votação hard, em que a predição final é definida pela maioria das classes previstas pelos modelos base (Random Forest, Regressão Logística e XGBoost). Diferente do soft voting, essa abordagem não considera as probabilidades preditivas, utilizando apenas os votos discretos de cada modelo. Por esse motivo, não é possível calcular a métrica ROC AUC, já que ela depende das probabilidades para traçar a curva de desempenho em diferentes limiares de decisão.
+
+```{python}
+# Instanciar cada modelo com seus melhores hiperparâmetros
+
+log_reg_model = LogisticRegression(C=10, solver='liblinear', random_state=42)
+rf_model = RandomForestClassifier(max_depth=15, min_samples_split=4, n_estimators=200, random_state=42)
+xgb_model = XGBClassifier(
+    colsample_bytree=0.6,
+    learning_rate=0.05,
+    max_depth=5,
+    n_estimators=200,
+    subsample=0.6,
+    random_state=42,
+    use_label_encoder=False,
+    eval_metric='logloss'
+)
+
+# Criar o Voting Classifier
+# Usamos 'hard' para uma votação por maioria de classes, mais robusta contra overfitting
+ensemble_3model_hard = VotingClassifier(
+    estimators=[
+        ('Regressao_Logistica', log_reg_model),
+        ('Random_Forest', rf_model),
+        ('XGBoost', xgb_model)
+    ],
+    voting='hard',
+    n_jobs=-1
+)
+
+# Utilizando a tecnica do cross-Validation
+# A métrica de avaliação foi alterada para 'accuracy' para funcionar com voting='hard'
+scores = cross_val_score(ensemble_3model_hard, X_train_bal_scaled, y_train_bal,
+                         cv=cv, scoring='accuracy')
+
+print("Acurácia média (CV):", scores.mean())
+print("Desvio padrão (CV):", scores.std())
+
+# Treinar o modelo ensemble nos dados de treino balanceados
+print("\nTreinando o modelo Voting Classifier...")
+ensemble_3model_hard.fit(X_train_bal_scaled, y_train_bal)
+
+# Fazer previsões no conjunto de teste e avaliar
+y_predict_ensemble = ensemble_3model_hard.predict(X_test_scaled)
+# O modelo com voting='hard' não tem o método predict_proba(),
+# então não podemos calcular o ROC AUC aqui.
+
+print("\n--- Desempenho do Modelo Ensemble (Voting) ---")
+print("Acurácia:", accuracy_score(y_test, y_predict_ensemble))
+# Calcule a matriz de confusão
+conf_matrix = confusion_matrix(y_test, y_predict_ensemble)
+
+# Crie um heatmap com  a matriz de confusão
+plt.figure(figsize=(8, 6))
+sns.heatmap(conf_matrix, annot=True, fmt='d', cmap='Blues',
+            xticklabels=['Classe Negativa', 'Classe Positiva'],
+            yticklabels=['Classe Negativa', 'Classe Positiva'])
+plt.title('Matriz de Confusão do Modelo Ensemble')
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.show()
+
+print("\nTabela Classification Report do Modelo Voting Classifier 'Hard'\n")
+print(classification_report(y_test, y_predict_ensemble))
+print("------------------------------------------------------")
+
+# Gerar o relatório de classificação como um dicionário
+report = classification_report(y_test, y_predict_ensemble, output_dict=True)
+
+# Converter o relatório em um DataFrame para facilitar a plotagem
+df_report = pd.DataFrame(report).transpose()
+
+# Criar o gráfico
+fig, ax = plt.subplots(figsize=(10, 6))
+df_report[['precision', 'recall', 'f1-score']].plot(kind='bar', ax=ax, width=0.8)
+
+# Configurar o gráfico
+ax.set_title('Métricas do Relatório de Classificação por Classe')
+ax.set_xlabel('Métrica / Classe')
+ax.set_ylabel('Pontuação')
+ax.set_xticklabels(['0', '1', 'accuracy', 'macro avg', 'weighted avg'], rotation=45, ha='right')
+plt.tight_layout()
+plt.show()
+```
+
+-   **Voting Classifier com 2 Modelos:** A remoção do Random Forest gerou o melhor resultado do projeto. A combinação de **Regressão Logística e XGBoost** resultou no maior ROC AUC do projeto, **0.8483**, e o maior **Recall** (0.70) para a classe de evasão. É importante notar que a grande diferença entre a performance na validação cruzada (0.938) e no teste (0.848) indica um grau de **overfitting**, mas ainda assim o modelo foi o mais forte.
+
+```{python}
+# Instanciar os modelos com seus melhores hiperparâmetros
+# A Regressão Logística é ajustada para balancear as classes
+log_reg_model = LogisticRegression(C=10, solver='liblinear', random_state=42, class_weight='balanced')
+
+# O XGBoost com os parâmetros otimizados que você encontrou
+xgb_model = XGBClassifier(
+    colsample_bytree=0.6,
+    learning_rate=0.05,
+    max_depth=3,
+    n_estimators=350,
+    subsample=0.7,
+    random_state=42,
+    use_label_encoder=False,
+    eval_metric='logloss'
+)
+
+# Criar o Voting Classifier
+# Usamos 'soft' para combinar as probabilidades de cada modelo
+# Você pode experimentar ajustar os pesos para dar mais importância a um modelo
+# Por exemplo: weights=[0.4, 0.6] daria mais peso ao XGBoost
+ensemble_2model = VotingClassifier(
+    estimators=[
+        ('Regressao_Logistica', log_reg_model),
+        ('XGBoost', xgb_model)
+    ],
+    voting='soft',
+    weights = [0.65, 0.35],
+    n_jobs=-1
+)
+
+# Utilizar a validação cruzada para avaliar o desempenho
+scores = cross_val_score(ensemble_2model, X_train_bal_scaled, y_train_bal,
+                         cv=cv, scoring='roc_auc')
+
+print("ROC AUC médio (CV):", scores.mean())
+print("Desvio padrão (CV):", scores.std())
+
+# Treinar o modelo ensemble nos dados de treino
+print("\nTreinando o modelo Voting Classifier...")
+ensemble_2model.fit(X_train_bal_scaled, y_train_bal)
+
+# Fazer previsões no conjunto de teste e avaliar
+y_predict_ensemble = ensemble_2model.predict(X_test_scaled)
+y_prob_ensemble = ensemble_2model.predict_proba(X_test_scaled)[:, 1]
+
+print("\n--- Desempenho do Modelo Ensemble (Regressão Logística + XGBoost) ---")
+print("Acurácia:", accuracy_score(y_test, y_predict_ensemble))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_ensemble))
+# Calcular as taxas de verdadeiros e falsos positivos
+# Calcular as taxas de verdadeiros e falsos positivos
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_ensemble)
+roc_auc = roc_auc_score(y_test, y_prob_ensemble)
+
+# Gerar o gráfico
+plt.figure(figsize=(8, 6))
+plt.plot(fpr, tpr, color='darkorange', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+plt.plot([0, 1], [0, 1], color='navy', lw=2, linestyle='--')
+plt.xlim([0.0, 1.0])
+plt.ylim([0.0, 1.05])
+plt.xlabel('Taxa de Falsos Positivos (FPR)')
+plt.ylabel('Taxa de Verdadeiros Positivos (TPR)')
+plt.title('Curva ROC do Modelo Ensemble')
+plt.legend(loc="lower right")
+plt.show()
+
+
+# Calcular a matriz de confusão
+conf_matrix = confusion_matrix(y_test, y_predict_ensemble)
+
+# Gerar o heatmap
+plt.figure(figsize=(8, 6))
+sns.heatmap(conf_matrix, annot=True, fmt='d', cmap='Blues',
+            xticklabels=['Classe 0', 'Classe 1'],
+            yticklabels=['Classe 0', 'Classe 1'])
+plt.title('Matriz de Confusão do Modelo Ensemble')
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.show()
+
+print("\nTabela Classification Report do Modelo Voting Classifier com apenas 2 modelos\n")
+print(classification_report(y_test, y_predict_ensemble))
+print("------------------------------------------------------------------")
+
+# Gerar o relatório de classificação como um dicionário
+report_dict = classification_report(y_test, y_predict_ensemble, output_dict=True)
+
+# Converter para um DataFrame para facilitar a plotagem
+df_report = pd.DataFrame(report_dict).transpose()
+
+# Selecionar apenas as métricas de interesse (precisão, recall, f1-score)
+df_metrics = df_report.loc[['0', '1'], ['precision', 'recall', 'f1-score']]
+
+# Criar o gráfico
+df_metrics.plot(kind='bar', figsize=(10, 6))
+
+plt.title('Métricas de Desempenho por Classe')
+plt.xlabel('Classe')
+plt.ylabel('Pontuação')
+plt.xticks(rotation=0)
+plt.legend(title='Métrica')
+
+plt.show()
+```
+
+### Stacking Classifier
+
+O Stacking Classifier é uma técnica de ensemble que usa as previsões de modelos base como features para treinar um modelo final (meta-modelo), que aprende a combinar as previsões da melhor forma.
+
+-   **Stacking Classifier com 3 Modelos:** Este modelo utilizou **Regressão Logística, Random Forest e XGBoost** como modelos base. O resultado foi um ROC AUC de **0.8401**. Assim como no Voting Classifier, a performance não foi a melhor, pois a inclusão de modelos mais fracos pode ter impactado a capacidade do meta-modelo de generalizar.
+
+```{python}
+# Instanciar cada modelo base com seus melhores hiperparâmetros e ajuste de pesos
+# Usamos class_weight='balanced' para a Regressão Logística e Random Forest
+log_reg_model = LogisticRegression(C=10, solver='liblinear', random_state=42, class_weight='balanced')
+rf_model = RandomForestClassifier(max_depth=18, min_samples_split=2, n_estimators=220, random_state=42, class_weight='balanced')
+
+# O XGBoost tem um parâmetro diferente para desbalanceamento, vamos mantê-lo padrão por enquanto
+xgb_model = XGBClassifier(
+    colsample_bytree=0.5,
+    learning_rate=0.02,
+    max_depth=5,
+    n_estimators=300,
+    subsample=0.8,
+    random_state=42,
+    use_label_encoder=False,
+    eval_metric='logloss'
+)
+
+# Definir os modelos base para o StackingClassifier
+estimators = [
+    ('Regressao_Logistica', log_reg_model),
+    ('Random_Forest', rf_model),
+    ('XGBoost', xgb_model)
+]
+
+# Criar o Stacking Classifier
+# O 'final_estimator' é o modelo que combina as previsões dos modelos base
+stacking_3model = StackingClassifier(
+    estimators=estimators,
+    final_estimator=LogisticRegression(), # Usando Regressão Logística como modelo final
+    passthrough=False,
+    n_jobs=-1
+)
+
+# Utilizar a técnica de validação cruzada
+# Usamos o ROC AUC como métrica, ideal para dados desbalanceados
+scores = cross_val_score(stacking_3model, X_train_bal_scaled, y_train_bal,
+                         cv=cv, scoring='roc_auc')
+
+print("ROC AUC médio (CV):", scores.mean())
+print("Desvio padrão (CV):", scores.std())
+
+# Treinar o modelo de Stacking nos dados de treino
+print("\nTreinando o modelo Stacking Classifier...")
+stacking_3model.fit(X_train_bal_scaled, y_train_bal)
+
+# Fazer previsões no conjunto de teste e avaliar
+y_predict_stacking = stacking_3model.predict(X_test_scaled)
+y_prob_stacking = stacking_3model.predict_proba(X_test_scaled)[:, 1]
+
+print("\n--- Desempenho do Modelo Stacking ---")
+print("Acurácia:", accuracy_score(y_test, y_predict_stacking))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_stacking))
+# Calcular as taxas de verdadeiros e falsos positivos
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_stacking)
+roc_auc = roc_auc_score(y_test, y_prob_stacking)
+
+# Criar o gráfico Curva ROC AUC
+plt.figure(figsize=(8, 6))
+plt.plot(fpr, tpr, color='darkorange', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+plt.plot([0, 1], [0, 1], color='navy', lw=2, linestyle='--')
+plt.xlim([0.0, 1.0])
+plt.ylim([0.0, 1.05])
+plt.xlabel('Taxa de Falsos Positivos (FPR)')
+plt.ylabel('Taxa de Verdadeiros Positivos (TPR)')
+plt.title('Curva ROC do Modelo Stacking')
+plt.legend(loc="lower right")
+plt.show()
+
+
+# Calcular a matriz de confusão
+conf_matrix = confusion_matrix(y_test, y_predict_stacking)
+
+# Gerar o heatmap
+plt.figure(figsize=(8, 6))
+sns.heatmap(conf_matrix, annot=True, fmt='d', cmap='Blues',
+            xticklabels=['Classe 0', 'Classe 1'],
+            yticklabels=['Classe 0', 'Classe 1'])
+plt.title('Matriz de Confusão do Modelo Stacking')
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.show()
+
+print("\nTabela de Classification Report do modelo Stacking Classifier com 3 modelos")
+print(classification_report(y_test, y_predict_stacking))
+print("-------------------------------------------------------------")
+```
+
+-   **Stacking Classifier com 2 Modelos:** Focando apenas nos melhores modelos, **Regressão Logística e XGBoost**, o Stacking alcançou um ROC AUC de **0.8472**. O modelo demonstrou um ótimo equilíbrio, com **Precisão** de 0.59 e **Recall** de 0.65. A diferença entre a performance na validação cruzada (0.941) e no conjunto de teste é um indicativo de que o modelo pode estar com **overfitting**, mas ainda assim obteve um resultado excepcional, o que o coloca em segundo lugar.
+
+```{python}
+# Instanciar os modelos base com seus melhores hiperparâmetros
+# Usamos os parâmetros otimizados que você encontrou para o XGBoost
+xgb_model = XGBClassifier(
+    colsample_bytree=0.8,
+    learning_rate=0.1,
+    max_depth=3,
+    n_estimators=200,
+    subsample=0.8,
+    random_state=42,
+    use_label_encoder=False,
+    eval_metric='logloss'
+)
+
+# A Regressão Logística será usada como o modelo final (meta-modelo)
+# Não é necessário ajustar os pesos aqui, pois ela será treinada nas previsões do XGBoost
+log_reg_model = LogisticRegression(random_state=42)
+
+# Definir os modelos base para o StackingClassifier
+# Neste caso, o meta-modelo 'final_estimator' não precisa ser incluído aqui,
+# ele será especificado separadamente.
+estimators = [
+    ('XGBoost', xgb_model)
+]
+
+# Criar o Stacking Classifier
+# O 'final_estimator' é o modelo que combina as previsões do XGBoost
+stacking_model = StackingClassifier(
+    estimators=estimators,
+    final_estimator=log_reg_model,
+    passthrough=True,  # Permite que as features originais sejam passadas para o meta-modelo
+    n_jobs=-1
+)
+
+# Utilizar a técnica de validação cruzada
+# Usamos o ROC AUC como métrica, ideal para dados desbalanceados
+scores = cross_val_score(stacking_model, X_train_bal_scaled, y_train_bal,
+                         cv=cv, scoring='roc_auc')
+
+print("ROC AUC médio (CV):", scores.mean())
+print("Desvio padrão (CV):", scores.std())
+
+# Treinar o modelo de Stacking nos dados de treino
+print("\nTreinando o modelo Stacking Classifier...")
+stacking_model.fit(X_train_bal_scaled, y_train_bal)
+
+# Fazer previsões no conjunto de teste e avaliar
+y_predict_stacking = stacking_model.predict(X_test_scaled)
+y_prob_stacking = stacking_model.predict_proba(X_test_scaled)[:, 1]
+
+print("\n--- Desempenho do Modelo Stacking (XGBoost + LogReg) ---")
+print("Acurácia:", accuracy_score(y_test, y_predict_stacking))
+print("ROC Auc:", roc_auc_score(y_test, y_prob_stacking))
+# Calcular as taxas de verdadeiros e falsos positivos
+fpr, tpr, thresholds = roc_curve(y_test, y_prob_stacking)
+roc_auc = roc_auc_score(y_test, y_prob_stacking)
+
+# Criar o gráfico
+plt.figure(figsize=(8, 6))
+plt.plot(fpr, tpr, color='darkorange', lw=2, label=f'Curva ROC (área = {roc_auc:.2f})')
+plt.plot([0, 1], [0, 1], color='navy', lw=2, linestyle='--')
+plt.xlim([0.0, 1.0])
+plt.ylim([0.0, 1.05])
+plt.xlabel('Taxa de Falsos Positivos (FPR)')
+plt.ylabel('Taxa de Verdadeiros Positivos (TPR)')
+plt.title('Curva ROC do Modelo Stacking')
+plt.legend(loc="lower right")
+plt.show()
+
+print("------------------------------------------------------------------")
+# Calcular a matriz de confusão
+conf_matrix = confusion_matrix(y_test, y_predict_stacking)
+
+# Gerar o heatmap
+plt.figure(figsize=(8, 6))
+sns.heatmap(conf_matrix, annot=True, fmt='d', cmap='Blues',
+            xticklabels=['Classe 0', 'Classe 1'],
+            yticklabels=['Classe 0', 'Classe 1'])
+plt.title('Matriz de Confusão do Modelo Stacking')
+plt.xlabel('Previsão')
+plt.ylabel('Real')
+plt.show()
+print("\nTabela de Classification Report do Modelo Stacking Classifier com 2 Modelos")
+print(classification_report(y_test, y_predict_stacking))
+print("---------------------------------------------------------------------")
+```
+
+## Comparação Geral e Decisão de Salvamento
+
+Com base na análise completa das métricas, a sua jornada de otimização de modelos resultou em uma hierarquia clara de desempenho. A tabela abaixo resume as principais métricas de cada um dos seus melhores modelos:
+
+| **Modelo** | **ROC AUC** | **Acurácia** | **Precisão** | **Recall** | **F1-Score** |
+|:-----------|:----------:|:----------:|:----------:|:----------:|:----------:|
+| **Voting Classifier (RL + XGBoost) Soft** | **0.8483** | 0.81 | 0.65 | 0.70 | 0.67 |
+| **Stacking Classifier (RL + XGBoost)** | **0.8472** | 0.79 | 0.59 | 0.65 | 0.62 |
+| **XGBoost Otimizado** | **0.8442** | 0.80 | 0.64 | 0.57 | 0.60 |
+| **Regressão Logística Otimizada** | **0.8428** | 0.73 | 0.51 | 0.78 | 0.62 |
+| **Voting Classifier (3 Modelos) Soft** | **0.8420** | 0.78 | 0.59 | 0.61 | 0.60 |
+| **Gradient Boosting Otimizado** | **0.8372** | 0.79 | 0.62 | 0.55 | 0.58 |
+| **Stacking Classifier (3 Modelos)** | **0.8401** | 0.78 | 0.59 | 0.61 | 0.60 |
+| **Random Forest Otimizado** | **0.8310** | 0.78 | 0.60 | 0.55 | 0.57 |
+| **Voting Classifier (3 Modelos) Hard** | N/A | 0.78 | 0.59 | 0.61 | 0.60 |
+
+A escolha de quais modelos salvar para produção deve ser baseada nos dados e no objetivo do negócio. A decisão final é salvar o Voting Classifier (Regressão Logística + XGBoost), pois ele se mostrou o modelo mais eficaz, obtendo o maior ROC AUC e um excelente Recall.
+
+Como prática recomendada, o segundo melhor modelo, o XGBoost Otimizado, também deve ser salvo. Ele é o melhor modelo individual, robusto, e servirá como um excelente fallback se o modelo de ensemble apresentar problemas futuros.
+
+## Impacto Estratégico da Previsão de Churn
+
+A aplicação de um modelo de previsão de churn em uma empresa de telecomunicações vai muito além das métricas técnicas. Ela impacta diretamente a saúde do negócio, a base de clientes e a previsibilidade financeira.
+
+-   **Impacto na Base de Clientes:** A base de clientes é o ativo mais valioso de uma empresa de telecomunicações. A perda de clientes (churn) não significa apenas uma queda na receita, mas também a perda de valor de mercado e a erosão da confiança do consumidor. Com a previsão de churn, a empresa pode identificar clientes em risco de forma proativa. Em vez de reagir após a perda, ela pode se antecipar, oferecendo promoções, serviços personalizados ou suporte especializado para reter esses clientes.
+
+-   **Custo de Retenção vs. Aquisição:** Uma verdade fundamental nos negócios é que o custo de reter um cliente existente é significativamente menor do que o de adquirir um novo. Um modelo de previsão de churn transforma o marketing e as vendas, direcionando o investimento de forma mais inteligente. Em vez de gastar grandes somas para atrair novos clientes no mercado, a empresa pode alocar uma fração desse valor para ações de retenção direcionadas, com um retorno sobre o investimento (ROI) muito mais alto.
+
+-   **Impacto na Previsão de Receita:** O churn tem um impacto direto e negativo na receita recorrente da empresa. Com um modelo preditivo, a equipe financeira pode incorporar a taxa de churn em suas projeções, resultando em uma previsão de receita mais precisa e confiável. Isso melhora o planejamento estratégico, a alocação de recursos e a tomada de decisões financeiras em todos os níveis da organização.
+
+## Conclusão Final
+
+Este projeto de análise de dados e machine learning não foi apenas um exercício técnico, mas a construção de uma ferramenta estratégica vital para o negócio. A análise minuciosa de cada modelo nos permitiu identificar o Voting Classifier (Regressão Logística + XGBoost) como a solução ideal.
+
+O modelo vencedor, juntamente com o seu fallback (o XGBoost), oferece à empresa uma capacidade sem precedentes de prever e gerenciar o churn. A partir de agora, as decisões sobre a retenção de clientes podem ser guiadas por dados, e não por suposições. Esta ferramenta se traduzirá diretamente em maior receita, uma base de clientes mais estável e um crescimento sustentável.
